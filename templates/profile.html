@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Profile – SmartAttend AI{% endblock %}
+
+{% block breadcrumb %}
+<span class="breadcrumb-item">Profile</span>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">Admin Profile</h1>
+</div>
+
+<div style="display:grid;grid-template-columns:300px 1fr;gap:1.5rem;max-width:860px;">
+  <!-- Left -->
+  <div class="glass-card text-center" style="padding:2rem;">
+    <div class="profile-photo-lg" style="margin:0 auto 1rem;">
+      <div class="photo-placeholder-lg">{{ admin.name[:2].upper() }}</div>
+    </div>
+    <h2>{{ admin.name }}</h2>
+    <span class="badge badge-primary">{{ admin.role | capitalize }}</span>
+    <p class="text-muted text-sm mt-1">{{ admin.email }}</p>
+    {% if admin.last_login %}
+    <p class="text-muted text-xs">Last login: {{ admin.last_login | fmtdate('%d %b %Y %I:%M %p') }}</p>
+    {% endif %}
+  </div>
+
+  <!-- Right -->
+  <div style="display:flex;flex-direction:column;gap:1.25rem;">
+    <div class="glass-card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-user-pen"></i> Update Profile</h3></div>
+      <form method="POST">
+        <input type="hidden" name="action" value="update_profile"/>
+        <div class="form-group">
+          <label class="form-label">Display Name</label>
+          <input type="text" name="name" value="{{ admin.name }}" class="form-input" required/>
+        </div>
+        <div class="form-actions" style="margin-top:1rem;">
+          <button type="submit" class="btn btn-primary"><i class="fas fa-floppy-disk"></i> Save</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="glass-card">
+      <div class="card-header"><h3 class="card-title"><i class="fas fa-lock"></i> Change Password</h3></div>
+      <form method="POST">
+        <input type="hidden" name="action" value="change_password"/>
+        <div class="form-group">
+          <label class="form-label">Current Password</label>
+          <input type="password" name="current_password" class="form-input" required/>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label">New Password</label>
+            <input type="password" name="new_password" class="form-input" minlength="8" required/>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Confirm Password</label>
+            <input type="password" name="confirm_password" class="form-input" minlength="8" required/>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-warning">
+            <i class="fas fa-key"></i> Change Password
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

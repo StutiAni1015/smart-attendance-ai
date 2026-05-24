@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} – SmartAttend AI{% endblock %}
+
+{% block guest_content %}
+<div class="login-page" style="text-align:center;">
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+  <div class="login-container" style="flex-direction:column;align-items:center;justify-content:center;min-height:100vh;gap:1.5rem;">
+    <div style="font-size:8rem;font-weight:900;background:linear-gradient(135deg,#6366f1,#8b5cf6);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">
+      {{ code }}
+    </div>
+    <h2 class="login-title">{{ title }}</h2>
+    <p style="color:#64748b;max-width:400px;">{{ message }}</p>
+    <a href="/" class="btn btn-primary btn-lg">
+      <i class="fas fa-house"></i> Back to Dashboard
+    </a>
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="empty-state" style="min-height:60vh;flex-direction:column;">
+  <div style="font-size:6rem;font-weight:900;background:linear-gradient(135deg,#6366f1,#8b5cf6);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">{{ code }}</div>
+  <h2>{{ title }}</h2>
+  <p class="text-muted">{{ message }}</p>
+  <a href="{{ url_for('dashboard.index') }}" class="btn btn-primary">
+    <i class="fas fa-house"></i> Go to Dashboard
+  </a>
+</div>
+{% endblock %}

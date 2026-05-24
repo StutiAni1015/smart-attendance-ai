@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Mark Attendance – SmartAttend AI{% endblock %}
+
+{% block breadcrumb %}
+<span class="breadcrumb-item"><a href="{{ url_for('dashboard.index') }}">Dashboard</a></span>
+<span class="breadcrumb-sep">/</span>
+<span class="breadcrumb-item">Mark Attendance</span>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+  .mark-grid { display:grid; grid-template-columns:1.4fr 1fr; gap:1.5rem; align-items:start; }
+  @media(max-width:960px){ .mark-grid{grid-template-columns:1fr;} }
+  #videoFeed { width:100%; border-radius:12px; background:#000; display:block; }
+  .camera-overlay { position:relative; }
+  .camera-overlay canvas { position:absolute; top:0; left:0; pointer-events:none; border-radius:12px; }
+  .recognition-panel { max-height:540px; overflow-y:auto; }
+  .rec-card { display:flex; align-items:center; gap:1rem; padding:1rem; border-radius:10px;
+              background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08);
+              margin-bottom:.75rem; animation:slideIn .3s ease; }
+  .rec-avatar { width:48px; height:48px; border-radius:50%; background:linear-gradient(135deg,#6366f1,#8b5cf6);
+                display:flex; align-items:center; justify-content:center; font-weight:700;
+                font-size:1rem; color:#fff; flex-shrink:0; }
+  .conf-ring { position:relative; width:48px; height:48px; }
+  .liveness-bar { height:6px; border-radius:3px; background:rgba(255,255,255,0.1);
+                  overflow:hidden; margin-top:.5rem; }
+  .liveness-fill { height:100%; border-radius:3px; transition:width .3s ease;
+                   background:linear-gradient(90deg,#6366f1,#06b6d4); }
+  @keyframes slideIn { from{opacity:0;transform:translateX(20px)} to{opacity:1;transform:translateX(0)} }
+  .status-dot { width:10px; height:10px; border-radius:50%; display:inline-block; margin-right:.4rem; }
+  .cam-controls { display:flex; gap:.75rem; flex-wrap:wrap; margin-top:1rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title"><i class="fas fa-camera text-primary"></i> Mark Attendance</h1>
+    <p class="page-subtitle">AI-powered real-time face recognition</p>
+  </div>
+  <div class="page-actions">
+    <span id="sessionBadge" class="badge badge-danger">Session Inactive</span>
+  </div>
+</div>
+
+<!-- Session setup -->
+<div class="glass-card mb-2" id="sessionSetupCard">
+  <div class="card-header">
+    <h3 class="card-title"><i class="fas fa-cog"></i> Session Configuration</h3>
+  </div>
+  <div class="form-row" style="display:grid;grid-template-columns:1fr 1fr auto;gap:1rem;align-items:end;">
+    <div class="form-group mb-0">
+      <label class="form-label">Subject (Optional)</label>
+      <select id="subjectSelect" class="form-input">
+        <option value="">— General Attendance —</option>
+        {% for s in subjects %}
+        <option value="{{ s.id }}" {% if session_info and session_info.subject_id == s.id %}selected{% endif %}>
+          {{ s.name }} ({{ s.code }})
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group mb-0">
+      <label class="form-label">Notes</label>
+      <input type="text" id="sessionNotes" class="form-input" placeholder="Optional session notes..."/>
+    </div>
+    <button class="btn btn-primary" id="startSessionBtn" onclick="startSession()">
+      <i class="fas fa-play"></i> Start Session
+    </button>
+  </div>
+</div>
+
+<div class="mark-grid">
+  <!-- Camera panel -->
+  <div class="glass-card">
+    <div class="card-header">
+      <h3 class="card-title"><i class="fas fa-video"></i> Live Camera Feed</h3>
+      <div style="display:flex;align-items:center;gap:.75rem;">
+        <div id="fpsDisplay" class="badge badge-secondary">0 FPS</div>
+        <span id="cameraStatus" class="badge badge-warning">
+          <span class="status-dot" style="background:#f59e0b"></span> Initialising
+        </span>
+      </div>
+    </div>
+
+    <div class="camera-overlay" id="cameraOuter">
+      <video id="videoFeed" autoplay muted playsinline></video>
+      <canvas id="overlayCanvas"></canvas>
+    </div>
+
+    <div class="cam-controls">
+      <button class="btn btn-success" id="recogniseBtn" onclick="startRecognition()" disabled>
+        <i class="fas fa-face-smile"></i> Start Recognition
+      </button>
+      <button class="btn btn-danger" id="stopBtn" onclick="stopRecognition()" disabled>
+        <i class="fas fa-stop"></i> Stop
+      </button>
+      <button class="btn btn-ghost" onclick="flipCamera()">
+        <i class="fas fa-rotate"></i> Flip
+      </button>
+      <label class="checkbox-label" style="align-self:center;">
+        <input type="checkbox" id="livenessToggle" checked/>
+        <span class="checkbox-custom"></span>
+        Liveness Check
+      </label>
+    </div>
+
+    <!-- Liveness indicator -->
+    <div id="livenessPanel" class="mt-1" style="display:none;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:.25rem;">
+        <span class="text-sm text-muted">Liveness Detection</span>
+        <span id="livenessMsg" class="text-sm text-warning">Waiting for blinks...</span>
+      </div>
+      <div class="liveness-bar">
+        <div class="liveness-fill" id="livenessFill" style="width:0%"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recognition results -->
+  <div class="glass-card">
+    <div class="card-header">
+      <h3 class="card-title"><i class="fas fa-list-check"></i> Recognition Feed</h3>
+      <div style="display:flex;gap:.5rem;">
+        <span id="recognisedCount" class="badge badge-success">0 Marked</span>
+        <button class="btn btn-ghost btn-sm" onclick="clearFeed()">
+          <i class="fas fa-broom"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="recognition-panel" id="recognitionFeed">
+      <div class="empty-state" id="feedEmpty">
+        <i class="fas fa-camera" style="font-size:2.5rem;opacity:.3;"></i>
+        <p>Start recognition to see results here</p>
+      </div>
+    </div>
+
+    <div class="card-footer" style="border-top:1px solid rgba(255,255,255,0.06);padding-top:1rem;margin-top:1rem;">
+      <button class="btn btn-danger btn-full" id="endSessionBtn" onclick="endSession()" disabled>
+        <i class="fas fa-stop-circle"></i> End Session & Save
+      </button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/camera.js') }}"></script>
+{% endblock %}

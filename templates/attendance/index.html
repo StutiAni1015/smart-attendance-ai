@@ -1,0 +1,214 @@
+{% extends "base.html" %}
+{% block title %}Attendance Log – SmartAttend AI{% endblock %}
+
+{% block breadcrumb %}
+<span class="breadcrumb-item"><a href="{{ url_for('dashboard.index') }}">Dashboard</a></span>
+<span class="breadcrumb-sep">/</span>
+<span class="breadcrumb-item">Attendance Log</span>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Attendance Log</h1>
+    <p class="page-subtitle">Browse and manage attendance records</p>
+  </div>
+  <div class="page-actions">
+    <a href="{{ url_for('reports.export_csv', start_date=selected_date, end_date=selected_date) }}"
+       class="btn btn-ghost">
+      <i class="fas fa-download"></i> Export CSV
+    </a>
+    <a href="{{ url_for('attendance.mark') }}" class="btn btn-primary">
+      <i class="fas fa-camera"></i> Mark Attendance
+    </a>
+  </div>
+</div>
+
+<!-- Filter bar -->
+<div class="glass-card mb-2">
+  <form method="GET" class="filter-bar">
+    <div class="form-group mb-0">
+      <label class="form-label">Date</label>
+      <input type="date" name="date" value="{{ selected_date }}" class="form-input"
+             onchange="this.form.submit()"/>
+    </div>
+    <div class="form-group mb-0">
+      <label class="form-label">Subject</label>
+      <select name="subject_id" class="form-input" onchange="this.form.submit()">
+        <option value="">All Subjects</option>
+        {% for s in subjects %}
+        <option value="{{ s.id }}" {% if selected_subject == s.id|string %}selected{% endif %}>
+          {{ s.name }}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="align-self:flex-end">
+      <button type="submit" class="btn btn-primary">
+        <i class="fas fa-filter"></i> Filter
+      </button>
+      <a href="{{ url_for('attendance.index') }}" class="btn btn-ghost ml-1">Reset</a>
+    </div>
+  </form>
+</div>
+
+<!-- Stats row -->
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin-bottom:1.5rem;">
+  <div class="glass-card text-center" style="padding:1.25rem;">
+    <div style="font-size:2rem;font-weight:800;color:#6366f1;">{{ total_students }}</div>
+    <div class="text-muted text-sm">Total Students</div>
+  </div>
+  <div class="glass-card text-center" style="padding:1.25rem;">
+    <div style="font-size:2rem;font-weight:800;color:#10b981;">{{ present_count }}</div>
+    <div class="text-muted text-sm">Present</div>
+  </div>
+  <div class="glass-card text-center" style="padding:1.25rem;">
+    <div style="font-size:2rem;font-weight:800;color:#ef4444;">{{ absent_count }}</div>
+    <div class="text-muted text-sm">Absent</div>
+  </div>
+</div>
+
+<!-- Table -->
+<div class="glass-card">
+  <div class="card-header">
+    <h3 class="card-title">
+      Records for {{ selected_date }}
+    </h3>
+    <span class="badge badge-secondary">{{ records | length }} entries</span>
+  </div>
+
+  {% if records %}
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Student</th>
+          <th>Department</th>
+          <th>Subject</th>
+          <th>Time</th>
+          <th>Status</th>
+          <th>Confidence</th>
+          <th>Method</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in records %}
+        <tr>
+          <td class="text-muted text-sm">{{ loop.index }}</td>
+          <td>
+            <div class="student-cell">
+              <div class="avatar-sm">{{ r.student_name[:2].upper() }}</div>
+              <div>
+                <div class="fw-500">{{ r.student_name }}</div>
+                <div class="text-muted text-xs">{{ r.roll_number }}</div>
+              </div>
+            </div>
+          </td>
+          <td class="text-sm">{{ r.dept_name }}</td>
+          <td class="text-sm">{{ r.subject_name or '—' }}</td>
+          <td class="mono text-sm">{{ r.time_formatted or r.time_in }}</td>
+          <td>
+            <span class="badge badge-{{ 'success' if r.status=='present' else ('warning' if r.status=='late' else 'danger') }}">
+              {% if r.status=='present' %}<i class="fas fa-check"></i>
+              {% elif r.status=='late' %}<i class="fas fa-clock"></i>
+              {% else %}<i class="fas fa-xmark"></i>{% endif %}
+              {{ r.status | capitalize }}
+            </span>
+          </td>
+          <td>
+            {% if r.confidence_score %}
+            <div style="display:flex;align-items:center;gap:.5rem;">
+              <div class="confidence-bar" style="width:60px">
+                <div class="conf-fill" style="width:{{ r.confidence_score }}%"></div>
+              </div>
+              <span class="text-xs">{{ r.confidence_score | round(1) }}%</span>
+            </div>
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            <span class="badge badge-{{ 'primary' if r.marked_by=='face_recognition' else 'secondary' }}">
+              {{ 'AI' if r.marked_by=='face_recognition' else 'Manual' }}
+            </span>
+          </td>
+          <td>
+            <button class="btn btn-ghost btn-xs"
+                    onclick="editAttendance({{ r.id }}, '{{ r.status }}', {{ r.student_id }})">
+              <i class="fas fa-pen"></i>
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <i class="fas fa-calendar-xmark"></i>
+    <p>No attendance records found for this date</p>
+    <a href="{{ url_for('attendance.mark') }}" class="btn btn-primary btn-sm">
+      <i class="fas fa-camera"></i> Go to Mark Attendance
+    </a>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Edit modal -->
+<div class="modal-overlay hidden" id="editModal">
+  <div class="modal-box glass-card">
+    <div class="modal-header">
+      <h3>Edit Attendance Record</h3>
+      <button class="btn-icon" onclick="closeModal()"><i class="fas fa-xmark"></i></button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Status</label>
+      <select id="editStatus" class="form-input">
+        <option value="present">Present</option>
+        <option value="late">Late</option>
+        <option value="absent">Absent</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveEdit()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let editingId = null, editingStudentId = null;
+
+function editAttendance(id, status, studentId) {
+  editingId = id;
+  editingStudentId = studentId;
+  document.getElementById('editStatus').value = status;
+  document.getElementById('editModal').classList.remove('hidden');
+}
+
+function closeModal() {
+  document.getElementById('editModal').classList.add('hidden');
+}
+
+async function saveEdit() {
+  const status = document.getElementById('editStatus').value;
+  const res = await fetch('/attendance/api/mark-manual', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      student_id: editingStudentId,
+      status,
+      date: '{{ selected_date }}'
+    })
+  });
+  const data = await res.json();
+  if (data.success) {
+    showToast('Attendance updated', 'success');
+    setTimeout(() => location.reload(), 800);
+  } else {
+    showToast(data.error, 'danger');
+  }
+  closeModal();
+}
+</script>
+{% endblock %}

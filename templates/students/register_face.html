@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+{% block title %}Register Face – {{ student.name }}{% endblock %}
+
+{% block breadcrumb %}
+<span class="breadcrumb-item"><a href="{{ url_for('students.index') }}">Students</a></span>
+<span class="breadcrumb-sep">/</span>
+<span class="breadcrumb-item">Register Face</span>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+  .reg-grid { display:grid; grid-template-columns:1.2fr 1fr; gap:1.5rem; align-items:start; }
+  @media(max-width:900px){ .reg-grid { grid-template-columns:1fr; } }
+  #regVideo { width:100%; border-radius:12px; background:#000; display:block; }
+  .reg-overlay { position:relative; }
+  #regCanvas { position:absolute; top:0; left:0; pointer-events:none; border-radius:12px; }
+  .sample-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:.5rem; margin-top:1rem; }
+  .sample-thumb { aspect-ratio:1; border-radius:6px; background:rgba(255,255,255,0.05);
+                  border:1px solid rgba(255,255,255,0.1); overflow:hidden; }
+  .sample-thumb img { width:100%; height:100%; object-fit:cover; }
+  .sample-thumb.captured { border-color:#10b981; }
+  .progress-ring { position:relative; width:80px; height:80px; }
+  .capture-counter { font-size:2rem; font-weight:800; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title"><i class="fas fa-face-smile text-success"></i> Face Registration</h1>
+    <p class="page-subtitle">Registering face for <strong>{{ student.name }}</strong></p>
+  </div>
+  <div class="page-actions">
+    <a href="{{ url_for('students.view', student_id=student.id) }}" class="btn btn-ghost">
+      <i class="fas fa-arrow-left"></i> Back to Profile
+    </a>
+  </div>
+</div>
+
+{% if existing %}
+<div class="alert alert-info mb-2">
+  <i class="fas fa-circle-info"></i>
+  Face already registered ({{ existing.sample_count }} samples, quality {{ (existing.quality_score * 100)|round(1) }}%).
+  Re-registering will overwrite the existing data.
+</div>
+{% endif %}
+
+<div class="reg-grid">
+  <!-- Camera -->
+  <div class="glass-card">
+    <div class="card-header">
+      <h3 class="card-title"><i class="fas fa-camera"></i> Camera Capture</h3>
+      <span id="camStatus" class="badge badge-warning">Initialising…</span>
+    </div>
+
+    <div class="reg-overlay">
+      <video id="regVideo" autoplay muted playsinline></video>
+      <canvas id="regCanvas"></canvas>
+    </div>
+
+    <div style="margin-top:1rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+      <div style="flex:1">
+        <div class="text-sm text-muted mb-1">Samples captured</div>
+        <div style="display:flex;align-items:center;gap:.75rem;">
+          <div class="capture-counter" id="sampleCount">0</div>
+          <span class="text-muted">/ 20</span>
+          <div class="mini-progress" style="flex:1">
+            <div class="mini-bar" id="sampleProgress" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;gap:.75rem;align-items:center;">
+        <button class="btn btn-success" id="captureBtn" onclick="startCapture()">
+          <i class="fas fa-play"></i> Auto Capture
+        </button>
+        <button class="btn btn-ghost" id="stopCaptureBtn" onclick="stopCapture()" disabled>
+          <i class="fas fa-stop"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Guidance -->
+    <div class="alert alert-secondary mt-1" style="font-size:.875rem;">
+      <i class="fas fa-lightbulb text-warning"></i>
+      <strong>Tips:</strong> Look directly at camera, move head slightly left/right for diversity,
+      ensure good lighting, remove glasses if possible.
+    </div>
+  </div>
+
+  <!-- Right panel -->
+  <div>
+    <div class="glass-card mb-1">
+      <div class="card-header">
+        <h3 class="card-title"><i class="fas fa-grid-2"></i> Captured Samples</h3>
+      </div>
+      <div class="sample-grid" id="sampleGrid">
+        {% for i in range(20) %}
+        <div class="sample-thumb" id="thumb-{{ i }}"></div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="glass-card">
+      <div class="card-header">
+        <h3 class="card-title"><i class="fas fa-user-check"></i> Student Info</h3>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:.5rem;">
+        <div style="display:flex;justify-content:space-between;">
+          <span class="text-muted">Name</span>
+          <span class="fw-500">{{ student.name }}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;">
+          <span class="text-muted">Roll No</span>
+          <span class="mono">{{ student.roll_number }}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;">
+          <span class="text-muted">Department</span>
+          <span>{{ student.dept_name }}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;">
+          <span class="text-muted">Semester</span>
+          <span>{{ student.semester }}</span>
+        </div>
+      </div>
+
+      <button class="btn btn-primary btn-full mt-2" id="registerBtn"
+              onclick="submitRegistration()" disabled>
+        <i class="fas fa-microchip"></i> Process & Register Face
+      </button>
+
+      <div id="registerProgress" class="hidden mt-1">
+        <div class="progress-bar-full">
+          <div class="progress-fill-animated" id="regProgressBar"></div>
+        </div>
+        <p class="text-center text-sm text-muted mt-1" id="regProgressMsg">Processing encodings…</p>
+      </div>
+
+      <div id="registerResult" class="hidden mt-1"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const STUDENT_ID = {{ student.id }};
+let videoStream, captureInterval;
+let capturedFrames = [];
+const MAX_SAMPLES = 20;
+const MIN_SAMPLES = 5;
+
+async function initCamera() {
+  try {
+    videoStream = await navigator.mediaDevices.getUserMedia({ video: { width:640, height:480 } });
+    document.getElementById('regVideo').srcObject = videoStream;
+    document.getElementById('camStatus').textContent = 'Ready';
+    document.getElementById('camStatus').className = 'badge badge-success';
+  } catch(e) {
+    document.getElementById('camStatus').textContent = 'Camera Error';
+    document.getElementById('camStatus').className = 'badge badge-danger';
+    showToast('Camera access denied: ' + e.message, 'danger');
+  }
+}
+
+function captureFrame() {
+  const video = document.getElementById('regVideo');
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+function startCapture() {
+  if (capturedFrames.length >= MAX_SAMPLES) {
+    showToast('Maximum samples reached', 'warning');
+    return;
+  }
+  document.getElementById('captureBtn').disabled = true;
+  document.getElementById('stopCaptureBtn').disabled = false;
+
+  captureInterval = setInterval(() => {
+    if (capturedFrames.length >= MAX_SAMPLES) {
+      stopCapture();
+      return;
+    }
+    const frame = captureFrame();
+    capturedFrames.push(frame);
+    updateSampleUI();
+  }, 500); // Capture every 500ms
+}
+
+function stopCapture() {
+  clearInterval(captureInterval);
+  document.getElementById('captureBtn').disabled = false;
+  document.getElementById('stopCaptureBtn').disabled = true;
+  if (capturedFrames.length >= MIN_SAMPLES) {
+    document.getElementById('registerBtn').disabled = false;
+  }
+}
+
+function updateSampleUI() {
+  const n = capturedFrames.length;
+  document.getElementById('sampleCount').textContent = n;
+  document.getElementById('sampleProgress').style.width = (n / MAX_SAMPLES * 100) + '%';
+
+  // Update thumbnail grid
+  const thumbIdx = n - 1;
+  if (thumbIdx < 20) {
+    const thumb = document.getElementById(`thumb-${thumbIdx}`);
+    const img = document.createElement('img');
+    img.src = capturedFrames[thumbIdx];
+    thumb.innerHTML = '';
+    thumb.appendChild(img);
+    thumb.classList.add('captured');
+  }
+  if (n >= MIN_SAMPLES) {
+    document.getElementById('registerBtn').disabled = false;
+  }
+}
+
+async function submitRegistration() {
+  if (capturedFrames.length < MIN_SAMPLES) {
+    showToast(`Capture at least ${MIN_SAMPLES} frames first`, 'warning');
+    return;
+  }
+  document.getElementById('registerBtn').disabled = true;
+  document.getElementById('registerProgress').classList.remove('hidden');
+  document.getElementById('regProgressBar').style.width = '30%';
+  document.getElementById('regProgressMsg').textContent = 'Extracting facial encodings…';
+
+  try {
+    const res = await fetch(`/students/api/register-face/${STUDENT_ID}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ frames: capturedFrames })
+    });
+    document.getElementById('regProgressBar').style.width = '80%';
+    const data = await res.json();
+    document.getElementById('regProgressBar').style.width = '100%';
+
+    const resultEl = document.getElementById('registerResult');
+    resultEl.classList.remove('hidden');
+    if (data.success) {
+      resultEl.innerHTML = `
+        <div class="alert alert-success">
+          <i class="fas fa-circle-check"></i>
+          <strong>Success!</strong> ${data.message}<br/>
+          <small>Samples: ${data.sample_count} | Quality: ${data.quality_score}%</small>
+        </div>`;
+      document.getElementById('regProgressMsg').textContent = 'Registration complete!';
+      setTimeout(() => window.location.href = '/students/${STUDENT_ID}/view'.replace('${STUDENT_ID}', STUDENT_ID), 2000);
+    } else {
+      resultEl.innerHTML = `<div class="alert alert-danger"><i class="fas fa-circle-xmark"></i> ${data.error}</div>`;
+      document.getElementById('registerBtn').disabled = false;
+      document.getElementById('regProgressMsg').textContent = 'Registration failed';
+    }
+  } catch(e) {
+    showToast('Network error: ' + e.message, 'danger');
+    document.getElementById('registerBtn').disabled = false;
+  }
+}
+
+initCamera();
+</script>
+{% endblock %}

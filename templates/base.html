@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="SmartAttend AI – Face Recognition Attendance System"/>
+  <title>{% block title %}SmartAttend AI{% endblock %}</title>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+
+  <!-- Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"/>
+
+  <!-- Main CSS -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}"/>
+  {% block extra_css %}{% endblock %}
+</head>
+
+<body>
+  {% if session.admin_id %}
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-icon">
+        <i class="fas fa-brain"></i>
+      </div>
+      <div class="brand-text">
+        <span class="brand-name">SmartAttend</span>
+        <span class="brand-sub">AI Attendance</span>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="nav-section">
+        <span class="nav-label">Main</span>
+        <a href="{{ url_for('dashboard.index') }}" class="nav-item {% if request.endpoint == 'dashboard.index' %}active{% endif %}">
+          <i class="fas fa-gauge-high"></i>
+          <span>Dashboard</span>
+        </a>
+        <a href="{{ url_for('attendance.mark') }}" class="nav-item {% if request.blueprint == 'attendance' and request.endpoint == 'attendance.mark' %}active{% endif %}">
+          <i class="fas fa-camera"></i>
+          <span>Mark Attendance</span>
+          <span class="nav-badge live">LIVE</span>
+        </a>
+        <a href="{{ url_for('attendance.index') }}" class="nav-item {% if request.endpoint == 'attendance.index' %}active{% endif %}">
+          <i class="fas fa-calendar-check"></i>
+          <span>Attendance Log</span>
+        </a>
+      </div>
+
+      <div class="nav-section">
+        <span class="nav-label">Management</span>
+        <a href="{{ url_for('students.index') }}" class="nav-item {% if request.blueprint == 'students' %}active{% endif %}">
+          <i class="fas fa-users"></i>
+          <span>Students</span>
+        </a>
+        <a href="{{ url_for('students.add') }}" class="nav-item {% if request.endpoint == 'students.add' %}active{% endif %}">
+          <i class="fas fa-user-plus"></i>
+          <span>Add Student</span>
+        </a>
+      </div>
+
+      <div class="nav-section">
+        <span class="nav-label">Analytics</span>
+        <a href="{{ url_for('reports.analytics') }}" class="nav-item {% if request.endpoint == 'reports.analytics' %}active{% endif %}">
+          <i class="fas fa-chart-line"></i>
+          <span>Analytics</span>
+        </a>
+        <a href="{{ url_for('reports.index') }}" class="nav-item {% if request.endpoint == 'reports.index' %}active{% endif %}">
+          <i class="fas fa-file-chart-column"></i>
+          <span>Reports</span>
+        </a>
+      </div>
+
+      <div class="nav-section">
+        <span class="nav-label">Account</span>
+        <a href="{{ url_for('auth.profile') }}" class="nav-item {% if request.endpoint == 'auth.profile' %}active{% endif %}">
+          <i class="fas fa-user-shield"></i>
+          <span>Profile</span>
+        </a>
+        <a href="{{ url_for('auth.logout') }}" class="nav-item logout-item">
+          <i class="fas fa-right-from-bracket"></i>
+          <span>Logout</span>
+        </a>
+      </div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="admin-card">
+        <div class="admin-avatar">{{ session.admin_name[:2].upper() }}</div>
+        <div class="admin-info">
+          <span class="admin-name">{{ session.admin_name }}</span>
+          <span class="admin-role">{{ session.admin_role | capitalize }}</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main content -->
+  <div class="main-wrapper">
+    <!-- Top navbar -->
+    <header class="topbar">
+      <button class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle sidebar">
+        <i class="fas fa-bars"></i>
+      </button>
+
+      <div class="topbar-breadcrumb">
+        {% block breadcrumb %}
+        <span class="breadcrumb-item">Dashboard</span>
+        {% endblock %}
+      </div>
+
+      <div class="topbar-actions">
+        <div class="topbar-date">
+          <i class="fas fa-calendar-days"></i>
+          <span id="topbarDate"></span>
+        </div>
+        <button class="theme-toggle" id="themeToggle" title="Toggle theme">
+          <i class="fas fa-moon"></i>
+        </button>
+        <div class="topbar-user">
+          <div class="user-avatar-sm">{{ session.admin_name[:2].upper() }}</div>
+          <span class="user-name-sm">{{ session.admin_name.split()[0] }}</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Flash messages -->
+    <div class="flash-container" id="flashContainer">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+        <div class="flash-message flash-{{ category }}" role="alert">
+          <i class="fas {{ {'success':'fa-circle-check','danger':'fa-circle-xmark','warning':'fa-triangle-exclamation','info':'fa-circle-info'}.get(category,'fa-circle-info') }}"></i>
+          <span>{{ message }}</span>
+          <button class="flash-close" onclick="this.parentElement.remove()">
+            <i class="fas fa-xmark"></i>
+          </button>
+        </div>
+        {% endfor %}
+      {% endwith %}
+    </div>
+
+    <!-- Page content -->
+    <main class="page-content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  {% else %}
+  <!-- Guest layout (login page) -->
+  {% block guest_content %}{% endblock %}
+  {% endif %}
+
+  <!-- Toast notification container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Core JS -->
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

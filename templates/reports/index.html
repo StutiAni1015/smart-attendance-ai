@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}Reports – SmartAttend AI{% endblock %}
+
+{% block breadcrumb %}
+<span class="breadcrumb-item"><a href="{{ url_for('dashboard.index') }}">Dashboard</a></span>
+<span class="breadcrumb-sep">/</span>
+<span class="breadcrumb-item">Reports</span>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Attendance Reports</h1>
+    <p class="page-subtitle">Generate and export detailed attendance analytics</p>
+  </div>
+</div>
+
+<!-- Filter card -->
+<div class="glass-card mb-2">
+  <div class="card-header">
+    <h3 class="card-title"><i class="fas fa-sliders"></i> Report Filters</h3>
+  </div>
+  <div class="filter-bar" id="filterBar">
+    <div class="form-group mb-0">
+      <label class="form-label">Start Date</label>
+      <input type="date" id="startDate" class="form-input" value="{{ default_start }}"/>
+    </div>
+    <div class="form-group mb-0">
+      <label class="form-label">End Date</label>
+      <input type="date" id="endDate" class="form-input" value="{{ default_end }}"/>
+    </div>
+    <div class="form-group mb-0">
+      <label class="form-label">Department</label>
+      <select id="deptFilter" class="form-input">
+        <option value="">All Departments</option>
+        {% for d in departments %}
+        <option value="{{ d.id }}">{{ d.code }} – {{ d.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group mb-0">
+      <label class="form-label">Subject</label>
+      <select id="subjectFilter" class="form-input">
+        <option value="">All Subjects</option>
+        {% for s in subjects %}
+        <option value="{{ s.id }}">{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="align-self:flex-end;display:flex;gap:.5rem;">
+      <button class="btn btn-primary" onclick="loadReport()">
+        <i class="fas fa-chart-bar"></i> Generate
+      </button>
+      <button class="btn btn-success" onclick="exportCSV()">
+        <i class="fas fa-download"></i> CSV
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Summary table -->
+<div class="glass-card mb-2">
+  <div class="card-header">
+    <h3 class="card-title"><i class="fas fa-table"></i> Student-wise Summary</h3>
+    <div id="summaryMeta" class="text-muted text-sm"></div>
+  </div>
+  <div id="summaryLoader" class="empty-state">
+    <i class="fas fa-chart-bar" style="font-size:2.5rem;opacity:.3;"></i>
+    <p>Click Generate to load report</p>
+  </div>
+  <div class="table-responsive hidden" id="summaryTableWrap">
+    <table class="data-table" id="summaryTable">
+      <thead>
+        <tr>
+          <th onclick="sortTable(0)">Student <i class="fas fa-sort"></i></th>
+          <th>Roll No</th>
+          <th>Department</th>
+          <th onclick="sortTable(3)">Total Classes <i class="fas fa-sort"></i></th>
+          <th onclick="sortTable(4)">Present <i class="fas fa-sort"></i></th>
+          <th onclick="sortTable(5)">Absent <i class="fas fa-sort"></i></th>
+          <th onclick="sortTable(6)">% <i class="fas fa-sort"></i></th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="summaryBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Trend chart -->
+<div class="glass-card">
+  <div class="card-header">
+    <h3 class="card-title"><i class="fas fa-chart-line"></i> Daily Attendance Trend</h3>
+    <select id="trendDays" class="form-input" style="width:auto;" onchange="loadTrend()">
+      <option value="7">Last 7 days</option>
+      <option value="14">Last 14 days</option>
+      <option value="30" selected>Last 30 days</option>
+    </select>
+  </div>
+  <div class="chart-wrapper" style="height:280px;">
+    <canvas id="trendChart"></canvas>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+let trendChartInst = null;
+
+async function loadReport() {
+  const start   = document.getElementById('startDate').value;
+  const end     = document.getElementById('endDate').value;
+  const dept    = document.getElementById('deptFilter').value;
+  const subject = document.getElementById('subjectFilter').value;
+
+  document.getElementById('summaryLoader').innerHTML = `
+    <i class="fas fa-spinner fa-spin" style="font-size:2rem;color:#6366f1;"></i>
+    <p>Loading report…</p>`;
+
+  const params = new URLSearchParams({ start_date:start, end_date:end });
+  if (dept) params.append('dept_id', dept);
+  if (subject) params.append('subject_id', subject);
+
+  const res  = await fetch('/reports/api/summary?' + params);
+  const data = await res.json();
+
+  document.getElementById('summaryLoader').classList.add('hidden');
+  document.getElementById('summaryTableWrap').classList.remove('hidden');
+  document.getElementById('summaryMeta').textContent = `${data.rows.length} students • ${start} to ${end}`;
+
+  const tbody = document.getElementById('summaryBody');
+  tbody.innerHTML = '';
+  data.rows.forEach(r => {
+    const pct   = r.percentage || 0;
+    const absent = (r.total_classes || 0) - (r.present_count || 0);
+    const status = pct >= 75 ? 'success' : pct >= 50 ? 'warning' : 'danger';
+    const statusLabel = pct >= 75 ? 'Good' : pct >= 50 ? 'Low' : 'Critical';
+    tbody.insertAdjacentHTML('beforeend', `
+      <tr>
+        <td class="fw-500">${r.name}</td>
+        <td class="mono text-sm">${r.roll_number}</td>
+        <td class="text-sm">${r.dept_name}</td>
+        <td>${r.total_classes || 0}</td>
+        <td class="text-success">${r.present_count || 0}</td>
+        <td class="text-danger">${absent}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:.5rem;">
+            <div class="confidence-bar" style="width:60px">
+              <div class="conf-fill" style="width:${pct}%;background:${pct>=75?'#10b981':pct>=50?'#f59e0b':'#ef4444'}"></div>
+            </div>
+            <span class="fw-500">${pct}%</span>
+          </div>
+        </td>
+        <td><span class="badge badge-${status}">${statusLabel}</span></td>
+      </tr>`);
+  });
+}
+
+async function loadTrend() {
+  const days   = document.getElementById('trendDays').value;
+  const dept   = document.getElementById('deptFilter').value;
+  const params = new URLSearchParams({ days });
+  if (dept) params.append('dept_id', dept);
+
+  const res  = await fetch('/reports/api/daily-trend?' + params);
+  const data = await res.json();
+
+  const labels  = data.trend.map(d => d.label);
+  const present = data.trend.map(d => d.present);
+  const absent  = data.trend.map(d => d.absent);
+
+  if (trendChartInst) trendChartInst.destroy();
+  const ctx = document.getElementById('trendChart').getContext('2d');
+  trendChartInst = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Present', data: present, backgroundColor: 'rgba(16,185,129,0.7)', borderRadius: 4 },
+        { label: 'Absent',  data: absent,  backgroundColor: 'rgba(239,68,68,0.5)',  borderRadius: 4 },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#94a3b8' } },
+        tooltip: { backgroundColor: 'rgba(15,23,42,0.9)', padding: 12 }
+      },
+      scales: {
+        x: { stacked: true, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#64748b' } },
+        y: { stacked: true, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#64748b' }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+function exportCSV() {
+  const start   = document.getElementById('startDate').value;
+  const end     = document.getElementById('endDate').value;
+  const subject = document.getElementById('subjectFilter').value;
+  const params  = new URLSearchParams({ start_date:start, end_date:end });
+  if (subject) params.append('subject_id', subject);
+  window.location.href = '/reports/export/csv?' + params;
+}
+
+// Auto-load trend on page ready
+loadTrend();
+</script>
+{% endblock %}

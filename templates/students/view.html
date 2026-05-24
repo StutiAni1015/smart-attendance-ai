@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}{{ student.name }} – SmartAttend AI{% endblock %}
+
+{% block breadcrumb %}
+<span class="breadcrumb-item"><a href="{{ url_for('students.index') }}">Students</a></span>
+<span class="breadcrumb-sep">/</span>
+<span class="breadcrumb-item">{{ student.name }}</span>
+{% endblock %}
+
+{% block content %}
+{% set total = attendance_summary.total or 0 %}
+{% set present = attendance_summary.present or 0 %}
+{% set pct = ((present / total * 100) | round(1)) if total else 0 %}
+
+<div class="page-header">
+  <h1 class="page-title">Student Profile</h1>
+  <div class="page-actions">
+    <a href="{{ url_for('students.register_face', student_id=student.id) }}" class="btn btn-success">
+      <i class="fas fa-face-smile"></i> {{ 'Re-register' if student.face_registered else 'Register' }} Face
+    </a>
+    <a href="{{ url_for('students.edit', student_id=student.id) }}" class="btn btn-primary">
+      <i class="fas fa-pen"></i> Edit
+    </a>
+  </div>
+</div>
+
+<div style="display:grid;grid-template-columns:340px 1fr;gap:1.5rem;align-items:start;">
+  <!-- Profile card -->
+  <div class="glass-card text-center" style="padding:2rem;">
+    <div class="profile-photo-lg">
+      {% if student.photo_path %}
+      <img src="{{ url_for('static', filename=student.photo_path) }}" alt="{{ student.name }}"/>
+      {% else %}
+      <div class="photo-placeholder-lg">{{ student.name[:2].upper() }}</div>
+      {% endif %}
+    </div>
+    <h2 class="mt-1 mb-0">{{ student.name }}</h2>
+    <p class="text-muted mono">{{ student.roll_number }}</p>
+
+    <div style="display:flex;justify-content:center;gap:.5rem;margin:.75rem 0;">
+      <span class="badge badge-primary">{{ student.dept_name }}</span>
+      <span class="badge badge-secondary">Sem {{ student.semester }}</span>
+    </div>
+
+    <div class="profile-stat-row">
+      <div class="profile-stat">
+        <div class="profile-stat-val {% if pct >= 75 %}text-success{% elif pct >= 50 %}text-warning{% else %}text-danger{% endif %}">
+          {{ pct }}%
+        </div>
+        <div class="profile-stat-lbl">Attendance</div>
+      </div>
+      <div class="profile-stat">
+        <div class="profile-stat-val">{{ present }}</div>
+        <div class="profile-stat-lbl">Present</div>
+      </div>
+      <div class="profile-stat">
+        <div class="profile-stat-val">{{ total - present }}</div>
+        <div class="profile-stat-lbl">Absent</div>
+      </div>
+    </div>
+
+    <div style="margin-top:1.5rem;text-align:left;display:flex;flex-direction:column;gap:.6rem;">
+      <div class="info-row">
+        <i class="fas fa-envelope text-muted"></i>
+        <span class="text-sm">{{ student.email }}</span>
+      </div>
+      {% if student.phone %}
+      <div class="info-row">
+        <i class="fas fa-phone text-muted"></i>
+        <span class="text-sm">{{ student.phone }}</span>
+      </div>
+      {% endif %}
+      {% if student.enrollment_year %}
+      <div class="info-row">
+        <i class="fas fa-calendar text-muted"></i>
+        <span class="text-sm">Enrolled {{ student.enrollment_year }}</span>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Right column -->
+  <div style="display:flex;flex-direction:column;gap:1.25rem;">
+    <!-- Face registration status -->
+    <div class="glass-card">
+      <div class="card-header">
+        <h3 class="card-title"><i class="fas fa-microchip"></i> Face Recognition Status</h3>
+      </div>
+      {% if encoding_info %}
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;text-align:center;">
+        <div>
+          <div style="font-size:1.75rem;font-weight:800;color:#10b981;">
+            <i class="fas fa-circle-check"></i>
+          </div>
+          <div class="text-muted text-sm">Registered</div>
+        </div>
+        <div>
+          <div style="font-size:1.75rem;font-weight:700;color:#6366f1;">{{ encoding_info.sample_count }}</div>
+          <div class="text-muted text-sm">Samples</div>
+        </div>
+        <div>
+          <div style="font-size:1.75rem;font-weight:700;color:#f59e0b;">
+            {{ (encoding_info.quality_score * 100) | round(1) }}%
+          </div>
+          <div class="text-muted text-sm">Quality</div>
+        </div>
+      </div>
+      <p class="text-muted text-xs text-center mt-1">
+        Registered on {{ encoding_info.registered_at | fmtdate }}
+      </p>
+      {% else %}
+      <div class="alert alert-warning">
+        <i class="fas fa-triangle-exclamation"></i>
+        Face not registered. Student will not be recognised during attendance.
+        <a href="{{ url_for('students.register_face', student_id=student.id) }}" class="btn btn-warning btn-sm ml-1">
+          Register Now
+        </a>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Recent attendance -->
+    <div class="glass-card">
+      <div class="card-header">
+        <h3 class="card-title"><i class="fas fa-calendar-days"></i> Recent Attendance</h3>
+        <a href="{{ url_for('attendance.index') }}" class="btn btn-ghost btn-sm">Full Log</a>
+      </div>
+      {% if recent_attendance %}
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr><th>Date</th><th>Subject</th><th>Time</th><th>Status</th><th>Method</th></tr>
+          </thead>
+          <tbody>
+            {% for r in recent_attendance %}
+            <tr>
+              <td class="text-sm">{{ r.date | fmtdate }}</td>
+              <td class="text-sm">{{ r.subject_name or '—' }}</td>
+              <td class="mono text-sm">{{ r.time_in }}</td>
+              <td>
+                <span class="badge badge-{{ 'success' if r.status=='present' else ('warning' if r.status=='late' else 'danger') }}">
+                  {{ r.status | capitalize }}
+                </span>
+              </td>
+              <td>
+                <span class="badge badge-{{ 'primary' if r.marked_by=='face_recognition' else 'secondary' }} badge-sm">
+                  {{ 'AI' if r.marked_by=='face_recognition' else 'Manual' }}
+                </span>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state" style="padding:2rem;">
+        <i class="fas fa-calendar-xmark"></i>
+        <p>No attendance records yet</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
